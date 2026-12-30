@@ -38,6 +38,7 @@ function createInitialCommutator() {
 
 const state = {
   level: 1,
+  levelName: "Calm Basin",
   elapsed: 0,
   fps: 0,
   pressure: 0.25,
@@ -304,9 +305,10 @@ function updatePlayer(dt) {
   }
 }
 
-function restartGame() {
+function loadLevel(levelNum) {
+  state.level = levelNum;
   const p = state.player;
-  p.x = 480;
+  p.x = 120;
   p.y = GROUND_Y;
   p.vx = 0;
   p.vy = 0;
@@ -315,12 +317,69 @@ function restartGame() {
   p.animState = "idle";
   p.animTimer = 0;
   p.landTimer = 0;
+  p.hazardTimer = 0;
 
   state.commutator.contacts = createInitialCommutator();
   state.commutator.brushes = { leftConnected: true, rightConnected: false };
   state.commutator.powerBoost = false;
   state.pressure = 0.25;
-  state.interactTarget.message = "System restarted";
+
+  if (levelNum === 1) {
+    state.levelName = "Calm Basin";
+    state.platforms = [
+      { x: 95, y: 355, width: 145, height: 20, style: "rock", safe: true },
+      { x: 325, y: 310, width: 165, height: 18, style: "metal", safe: true },
+      { x: 560, y: 340, width: 135, height: 18, style: "rock", safe: true },
+      { x: 720, y: 290, width: 185, height: 16, style: "metal", safe: true },
+    ];
+    state.geysers = [
+      {
+        x: 275,
+        y: GROUND_Y,
+        maxHeight: 145,
+        width: 28,
+        phase: "charging",
+        timer: 0,
+        durations: { charging: 2.6, warning: 1.2, eruption: 1.6, cooldown: 2.0 },
+      },
+    ];
+  } else {
+    state.levelName = "High Pressure";
+    state.platforms = [
+      { x: 45, y: 355, width: 130, height: 22, style: "rock", safe: true },
+      { x: 195, y: 290, width: 120, height: 20, style: "rock" },
+      { x: 80, y: 225, width: 115, height: 20, style: "rock" },
+      { x: 355, y: 245, width: 165, height: 16, style: "metal", safe: true },
+      { x: 555, y: 285, width: 130, height: 16, style: "metal" },
+      { x: 720, y: 290, width: 185, height: 16, style: "metal", safe: true },
+      { x: 645, y: 215, width: 150, height: 14, style: "metal" },
+    ];
+    state.geysers = [
+      {
+        x: 275,
+        y: GROUND_Y,
+        maxHeight: 155,
+        width: 28,
+        phase: "charging",
+        timer: 0,
+        durations: { charging: 2.0, warning: 0.9, eruption: 1.8, cooldown: 1.4 },
+      },
+      {
+        x: 595,
+        y: 285,
+        maxHeight: 135,
+        width: 26,
+        phase: "eruption",
+        timer: 0.4,
+        durations: { charging: 1.8, warning: 0.9, eruption: 1.7, cooldown: 1.5 },
+      },
+    ];
+  }
+}
+
+function restartGame() {
+  loadLevel(state.level);
+  state.interactTarget.message = `Level ${state.level}: ${state.levelName} restarted`;
   state.interactTarget.messageTimer = 1.6;
 }
 
@@ -1065,7 +1124,7 @@ function drawHUD() {
 
   ctx.fillStyle = "#e2e8f0";
   ctx.font = "bold 12px system-ui, -apple-system, sans-serif";
-  ctx.fillText(`LEVEL ${level}  |  FPS: ${Math.round(state.fps)}  |  STATE: ${state.player.animState.toUpperCase()}`, 22, 30);
+  ctx.fillText(`LVL ${level}: ${state.levelName.toUpperCase()}  |  FPS: ${Math.round(state.fps)}  |  ${state.player.animState.toUpperCase()}`, 22, 30);
 
   ctx.font = "11px system-ui, -apple-system, sans-serif";
   ctx.fillStyle = commutator.dcAligned ? "#22d3ee" : "#f87171";
@@ -1255,8 +1314,8 @@ function handleKey(e, isDown) {
       break;
     case "KeyL":
       if (isDown && !e.repeat) {
-        state.level = state.level === 1 ? 2 : 1;
-        state.interactTarget.message = `Switched to Level ${state.level}`;
+        loadLevel(state.level === 1 ? 2 : 1);
+        state.interactTarget.message = `Level ${state.level}: ${state.levelName}`;
         state.interactTarget.messageTimer = 1.5;
       }
       break;
@@ -1314,6 +1373,7 @@ canvas.addEventListener("mousedown", (e) => {
 
 setupCanvas();
 initEmbers();
+loadLevel(1);
 window.addEventListener("resize", setupCanvas);
 window.addEventListener("keydown", (e) => handleKey(e, true));
 window.addEventListener("keyup", (e) => handleKey(e, false));
