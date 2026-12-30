@@ -84,6 +84,7 @@ const state = {
     cx: 865,
     cy: 86,
     radius: 44,
+    rotorAngle: 0,
     contacts: createInitialCommutator(),
     powerBoost: false,
   },
@@ -316,6 +317,7 @@ function update(dt) {
   const activeCount = state.commutator.contacts.filter((c) => c.active).length;
   const speedMultiplier = (0.4 + activeCount * 0.3) * (state.commutator.powerBoost ? 1.6 : 1);
   state.pistonPhase += dt * 2.8 * speedMultiplier;
+  state.commutator.rotorAngle += dt * 2.2 * speedMultiplier;
   updatePlayer(dt);
 
   // Rotate industrial gears
@@ -561,6 +563,80 @@ function drawGear(gear) {
   ctx.fillStyle = "#1e293b";
   ctx.fill();
   ctx.restore();
+}
+
+function drawCommutatorMachine() {
+  const mx = 835;
+  const my = 248;
+  const rotorR = 24;
+  const activeCount = state.commutator.contacts.filter((c) => c.active).length;
+  const isEnergized = activeCount > 0;
+
+  // Mounting frame & connection conduits
+  ctx.fillStyle = "#1e293b";
+  ctx.fillRect(mx - 36, my - 30, 72, 68);
+  ctx.strokeStyle = "#475569";
+  ctx.lineWidth = 2;
+  ctx.strokeRect(mx - 36, my - 30, 72, 68);
+
+  // Rotating segmented copper rotor
+  ctx.save();
+  ctx.translate(mx, my);
+  ctx.rotate(state.commutator.rotorAngle);
+
+  const segments = 8;
+  for (let i = 0; i < segments; i++) {
+    const a0 = (i / segments) * Math.PI * 2;
+    const a1 = ((i + 0.82) / segments) * Math.PI * 2;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.arc(0, 0, rotorR, a0, a1);
+    ctx.closePath();
+    ctx.fillStyle = i % 2 === 0 ? "#d97706" : "#b45309";
+    ctx.fill();
+  }
+
+  // Inner shaft
+  ctx.beginPath();
+  ctx.arc(0, 0, 7, 0, Math.PI * 2);
+  ctx.fillStyle = "#94a3b8";
+  ctx.fill();
+  ctx.restore();
+
+  // Brush contacts (left & right)
+  ctx.fillStyle = "#334155";
+  ctx.fillRect(mx - rotorR - 10, my - 6, 10, 12);
+  ctx.fillRect(mx + rotorR, my - 6, 10, 12);
+
+  // Connection points (terminals)
+  const terminals = [
+    { x: mx - 32, y: my - 22 },
+    { x: mx + 32, y: my - 22 },
+  ];
+  for (const term of terminals) {
+    ctx.beginPath();
+    ctx.arc(term.x, term.y, 4, 0, Math.PI * 2);
+    ctx.fillStyle = isEnergized ? "#22d3ee" : "#475569";
+    ctx.fill();
+  }
+
+  // Electrical spark arc at brushes when energized
+  if (isEnergized && Math.sin(state.elapsed * 28) > 0.35) {
+    ctx.strokeStyle = "#67e8f9";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(mx - rotorR - 1, my - 3);
+    ctx.lineTo(mx - rotorR + 4, my);
+    ctx.lineTo(mx - rotorR - 1, my + 3);
+    ctx.stroke();
+  }
+
+  // Electrical indicator LEDs
+  for (let i = 0; i < 4; i++) {
+    const ledOn = state.commutator.contacts[i].active;
+    ctx.fillStyle = ledOn ? "#22d3ee" : "#334155";
+    ctx.fillRect(mx - 22 + i * 13, my + 28, 8, 5);
+  }
 }
 
 function drawIndustrialMachinery() {
@@ -954,6 +1030,7 @@ function render() {
   drawGeothermalPoolsAndGround();
   drawVolcanicRocks();
   drawIndustrialMachinery();
+  drawCommutatorMachine();
   drawPlatforms();
   drawSteamVents();
   drawPlayer();
