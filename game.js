@@ -4,6 +4,8 @@ const ctx = canvas.getContext("2d");
 const LOGICAL_WIDTH = 960;
 const LOGICAL_HEIGHT = 540;
 const MAX_DELTA_TIME = 0.05;
+const MAX_STEAM_PARTICLES = 180;
+const MAX_SPARKS = 60;
 
 const GROUND_Y = 420;
 const GRAVITY = 1350;
@@ -168,6 +170,9 @@ function playHazardSound() {
 
 function spawnSparks(x, y, count = 8) {
   for (let i = 0; i < count; i++) {
+    if (state.sparks.length >= MAX_SPARKS) {
+      state.sparks.shift();
+    }
     const angle = Math.random() * Math.PI * 2;
     const speed = 60 + Math.random() * 140;
     state.sparks.push({
@@ -203,6 +208,9 @@ function initEmbers() {
 
 function spawnSteam(x, y, count, speedScale = 1) {
   for (let i = 0; i < count; i++) {
+    if (state.steamParticles.length >= MAX_STEAM_PARTICLES) {
+      state.steamParticles.shift();
+    }
     state.steamParticles.push({
       x: x + (Math.random() - 0.5) * 14,
       y,
@@ -1480,7 +1488,8 @@ function gameLoop(timestamp) {
   lastTimestamp = timestamp;
 
   if (rawDt > 0) {
-    state.fps = 1 / rawDt;
+    const instantFps = 1 / rawDt;
+    state.fps = state.fps ? state.fps * 0.9 + instantFps * 0.1 : instantFps;
   }
 
   const dt = Math.min(rawDt, MAX_DELTA_TIME);
@@ -1628,6 +1637,11 @@ setupCanvas();
 initEmbers();
 loadLevel(1);
 window.addEventListener("resize", setupCanvas);
+window.addEventListener("blur", () => {
+  keys.left = false;
+  keys.right = false;
+  keys.jump = false;
+});
 window.addEventListener("keydown", (e) => handleKey(e, true));
 window.addEventListener("keyup", (e) => handleKey(e, false));
 requestAnimationFrame(gameLoop);
