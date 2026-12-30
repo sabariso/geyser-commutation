@@ -6,6 +6,15 @@ const LOGICAL_HEIGHT = 540;
 const MAX_DELTA_TIME = 0.05;
 
 const GROUND_Y = 420;
+const GRAVITY = 1350;
+const MOVE_SPEED = 240;
+const JUMP_VELOCITY = -540;
+
+const keys = {
+  left: false,
+  right: false,
+  jump: false,
+};
 
 const state = {
   elapsed: 0,
@@ -21,6 +30,19 @@ const state = {
     { x: 834, y: 342, radius: 18, teeth: 8, speed: -1.6, angle: 0.4, color: "#94a3b8" },
   ],
   pistonPhase: 0,
+  player: {
+    x: 480,
+    y: GROUND_Y,
+    vx: 0,
+    vy: 0,
+    width: 28,
+    height: 48,
+    facing: 1,
+    onGround: true,
+    animState: "idle",
+    animTimer: 0,
+    landTimer: 0,
+  },
 };
 
 function setupCanvas() {
@@ -60,9 +82,68 @@ function spawnSteam(x, y, count, speedScale = 1) {
   }
 }
 
+function updatePlayer(dt) {
+  const p = state.player;
+  const moveDir = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
+
+  p.vx = moveDir * MOVE_SPEED;
+  if (moveDir !== 0) {
+    p.facing = moveDir;
+  }
+
+  if (keys.jump && p.onGround) {
+    p.vy = JUMP_VELOCITY;
+    p.onGround = false;
+    p.landTimer = 0;
+  }
+
+  p.vy += GRAVITY * dt;
+  p.x += p.vx * dt;
+  p.y += p.vy * dt;
+
+  // Keep player within canvas bounds
+  const halfW = p.width / 2;
+  if (p.x < halfW + 8) p.x = halfW + 8;
+  if (p.x > LOGICAL_WIDTH - halfW - 8) p.x = LOGICAL_WIDTH - halfW - 8;
+
+  // Ground collision & landing detection
+  if (p.y >= GROUND_Y) {
+    if (!p.onGround && p.vy > 120) {
+      p.landTimer = 0.14;
+    }
+    p.y = GROUND_Y;
+    p.vy = 0;
+    p.onGround = true;
+  } else {
+    p.onGround = false;
+  }
+
+  if (p.landTimer > 0) {
+    p.landTimer = Math.max(0, p.landTimer - dt);
+  }
+
+  // Determine animation state
+  let nextState = "idle";
+  if (!p.onGround) {
+    nextState = p.vy < 0 ? "jump" : "fall";
+  } else if (p.landTimer > 0) {
+    nextState = "land";
+  } else if (Math.abs(p.vx) > 5) {
+    nextState = "walk";
+  }
+
+  if (nextState !== p.animState) {
+    p.animState = nextState;
+    p.animTimer = 0;
+  } else {
+    p.animTimer += dt;
+  }
+}
+
 function update(dt) {
   state.elapsed += dt;
   state.pistonPhase += dt * 2.8;
+  updatePlayer(dt);
 
   // Rotate industrial gears
   for (const gear of state.gears) {
@@ -340,12 +421,136 @@ function drawParticles() {
   }
 }
 
+function drawPlayer() {
+  const p = state.player;
+  const t = p.animTimer;
+
+  let scaleX = 1;
+  let scaleY = 1;
+  let bodyBob = 0;
+  let leftLegAngle = 0;
+  let rightLegAngle = 0;
+  let leftArmAngle = 0;
+  let rightArmAngle = 0;
+
+  switch (p.animState) {
+    case "idle": {
+      bodyBob = Math.sin(t * 3.2) * 1.5;
+      scaleY = 1 + Math.sin(t * 3.2) * 0.02;
+      leftArmAngle = Math.sin(t * 3.2) * 0.06;
+      rightArmAngle = -leftArmAngle;
+      break;
+    }
+    case "walk": {
+      const cycle = t * 12;
+      bodyBob = -Math.abs(Math.sin(cycle)) * 3;
+      leftLegAngle = Math.sin(cycle) * 0.55;
+      rightLegAngle = -leftLegAngle;
+      leftArmAngle = -Math.sin(cycle) * 0.45;
+      rightArmAngle = -leftArmAngle;
+      break;
+    }
+    case "jump": {
+      scaleX = 0.9;
+      scaleY = 1.12;
+      leftLegAngle = 0.35;
+      rightLegAngle = -0.2;
+      leftArmAngle = -0.85;
+      rightArmAngle = -0.7;
+      break;
+    }
+    case "fall": {
+      scaleX = 0.94;
+      scaleY = 1.08;
+      leftLegAngle = -0.2;
+      rightLegAngle = 0.25;
+      leftArmAngle = -1.25;
+      rightArmAngle = 1.1;
+      break;
+    }
+    case "land": {
+      const squash = Math.sin((p.landTimer / 0.14) * Math.PI);
+      scaleX = 1 + squash * 0.22;
+      scaleY = 1 - squash * 0.18;
+      bodyBob = squash * 4;
+      leftLegAngle = 0.3;
+      rightLegAngle = -0.3;
+      leftArmAngle = 0.35;
+      rightArmAngle = -0.35;
+      break;
+    }
+  }
+
+  ctx.save();
+  ctx.translate(p.x, p.y);
+  ctx.scale(p.facing * scaleX, scaleY);
+  ctx.translate(0, bodyBob);
+
+  // Backpack canister
+  ctx.fillStyle = "#475569";
+  ctx.fillRect(-13, -36, 7, 18);
+  ctx.fillStyle = "#f97316";
+  ctx.fillRect(-12, -33, 5, 5);
+
+  // Back leg
+  ctx.save();
+  ctx.translate(-3, -16);
+  ctx.rotate(rightLegAngle);
+  ctx.fillStyle = "#1e293b";
+  ctx.fillRect(-3.5, 0, 7, 16);
+  ctx.restore();
+
+  // Front leg
+  ctx.save();
+  ctx.translate(3, -16);
+  ctx.rotate(leftLegAngle);
+  ctx.fillStyle = "#334155";
+  ctx.fillRect(-3.5, 0, 7, 16);
+  ctx.restore();
+
+  // Torso
+  ctx.fillStyle = "#0ea5e9";
+  ctx.fillRect(-9, -36, 18, 22);
+  ctx.fillStyle = "#e2e8f0";
+  ctx.fillRect(-6, -32, 12, 5);
+
+  // Head & glowing visor
+  ctx.fillStyle = "#cbd5e1";
+  ctx.beginPath();
+  ctx.arc(0, -43, 9, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = "#22d3ee";
+  ctx.fillRect(1, -46, 7, 5);
+
+  // Back arm
+  ctx.save();
+  ctx.translate(-4, -33);
+  ctx.rotate(rightArmAngle);
+  ctx.fillStyle = "#0284c7";
+  ctx.fillRect(-3, 0, 6, 14);
+  ctx.restore();
+
+  // Front arm
+  ctx.save();
+  ctx.translate(4, -33);
+  ctx.rotate(leftArmAngle);
+  ctx.fillStyle = "#38bdf8";
+  ctx.fillRect(-3, 0, 6, 14);
+  ctx.restore();
+
+  ctx.restore();
+}
+
 function drawHUD() {
-  ctx.fillStyle = "rgba(15, 23, 42, 0.55)";
-  ctx.fillRect(12, 12, 195, 32);
+  ctx.fillStyle = "rgba(15, 23, 42, 0.65)";
+  ctx.fillRect(12, 12, 340, 48);
   ctx.fillStyle = "#e2e8f0";
   ctx.font = "13px system-ui, -apple-system, sans-serif";
-  ctx.fillText(`Geothermal World  |  FPS: ${Math.round(state.fps)}`, 22, 33);
+  ctx.fillText(`Geothermal World  |  FPS: ${Math.round(state.fps)}  |  State: ${state.player.animState}`, 22, 31);
+  ctx.fillStyle = "#94a3b8";
+  ctx.font = "12px system-ui, -apple-system, sans-serif";
+  ctx.fillText("Controls: A/D or Arrows to move, Space/W to jump", 22, 49);
 }
 
 function render() {
@@ -354,6 +559,7 @@ function render() {
   drawGeothermalPoolsAndGround();
   drawVolcanicRocks();
   drawIndustrialMachinery();
+  drawPlayer();
   drawParticles();
   drawHUD();
 }
@@ -379,7 +585,28 @@ function gameLoop(timestamp) {
   requestAnimationFrame(gameLoop);
 }
 
+function handleKey(e, isDown) {
+  switch (e.code) {
+    case "ArrowLeft":
+    case "KeyA":
+      keys.left = isDown;
+      break;
+    case "ArrowRight":
+    case "KeyD":
+      keys.right = isDown;
+      break;
+    case "ArrowUp":
+    case "KeyW":
+    case "Space":
+      keys.jump = isDown;
+      if (isDown) e.preventDefault();
+      break;
+  }
+}
+
 setupCanvas();
 initEmbers();
 window.addEventListener("resize", setupCanvas);
+window.addEventListener("keydown", (e) => handleKey(e, true));
+window.addEventListener("keyup", (e) => handleKey(e, false));
 requestAnimationFrame(gameLoop);
