@@ -86,6 +86,7 @@ const state = {
     radius: 44,
     rotorAngle: 0,
     contacts: createInitialCommutator(),
+    brushes: { leftConnected: true, rightConnected: false },
     powerBoost: false,
   },
   interactTarget: {
@@ -298,6 +299,7 @@ function restartGame() {
   p.landTimer = 0;
 
   state.commutator.contacts = createInitialCommutator();
+  state.commutator.brushes = { leftConnected: true, rightConnected: false };
   state.commutator.powerBoost = false;
   state.interactTarget.message = "System restarted";
   state.interactTarget.messageTimer = 1.6;
@@ -315,7 +317,9 @@ function triggerInteraction() {
 function update(dt) {
   state.elapsed += dt;
   const activeCount = state.commutator.contacts.filter((c) => c.active).length;
-  const speedMultiplier = (0.4 + activeCount * 0.3) * (state.commutator.powerBoost ? 1.6 : 1);
+  const brushesConnected = state.commutator.brushes.leftConnected && state.commutator.brushes.rightConnected;
+  const flowMultiplier = brushesConnected ? 1 : 0.35;
+  const speedMultiplier = (0.4 + activeCount * 0.3) * flowMultiplier * (state.commutator.powerBoost ? 1.6 : 1);
   state.pistonPhase += dt * 2.8 * speedMultiplier;
   state.commutator.rotorAngle += dt * 2.2 * speedMultiplier;
   updatePlayer(dt);
@@ -570,7 +574,8 @@ function drawCommutatorMachine() {
   const my = 248;
   const rotorR = 24;
   const activeCount = state.commutator.contacts.filter((c) => c.active).length;
-  const isEnergized = activeCount > 0;
+  const { brushes } = state.commutator;
+  const isEnergized = activeCount > 0 && brushes.leftConnected && brushes.rightConnected;
 
   // Mounting frame & connection conduits
   ctx.fillStyle = "#1e293b";
@@ -603,10 +608,14 @@ function drawCommutatorMachine() {
   ctx.fill();
   ctx.restore();
 
-  // Brush contacts (left & right)
-  ctx.fillStyle = "#334155";
-  ctx.fillRect(mx - rotorR - 10, my - 6, 10, 12);
-  ctx.fillRect(mx + rotorR, my - 6, 10, 12);
+  // Brush contacts (left & right) - slide outward when disconnected
+  const leftOffset = brushes.leftConnected ? 0 : -8;
+  const rightOffset = brushes.rightConnected ? 0 : 8;
+
+  ctx.fillStyle = brushes.leftConnected ? "#22d3ee" : "#ef4444";
+  ctx.fillRect(mx - rotorR - 10 + leftOffset, my - 6, 10, 12);
+  ctx.fillStyle = brushes.rightConnected ? "#22d3ee" : "#ef4444";
+  ctx.fillRect(mx + rotorR + rightOffset, my - 6, 10, 12);
 
   // Connection points (terminals)
   const terminals = [
@@ -941,7 +950,7 @@ function drawCommutatorPanel() {
 
   ctx.fillStyle = "#94a3b8";
   ctx.font = "10px system-ui, -apple-system, sans-serif";
-  ctx.fillText("Click contacts to toggle", cx, cy + 68);
+  ctx.fillText("Click contacts | [1][2] Brushes", cx, cy + 68);
   ctx.textAlign = "left";
 }
 
@@ -1090,6 +1099,16 @@ function handleKey(e, isDown) {
         restartGame();
       }
       break;
+    case "Digit1":
+      if (isDown && !e.repeat) {
+        state.commutator.brushes.leftConnected = !state.commutator.brushes.leftConnected;
+      }
+      break;
+    case "Digit2":
+      if (isDown && !e.repeat) {
+        state.commutator.brushes.rightConnected = !state.commutator.brushes.rightConnected;
+      }
+      break;
   }
 }
 
@@ -1127,6 +1146,18 @@ canvas.addEventListener("mousedown", (e) => {
   if (hitId !== -1) {
     const contact = state.commutator.contacts[hitId];
     contact.active = !contact.active;
+    return;
+  }
+
+  // Click left or right brush on the commutator machine
+  const mx = 835;
+  const my = 248;
+  if (Math.abs(pos.y - my) <= 14) {
+    if (pos.x >= mx - 44 && pos.x <= mx - 20) {
+      state.commutator.brushes.leftConnected = !state.commutator.brushes.leftConnected;
+    } else if (pos.x >= mx + 20 && pos.x <= mx + 44) {
+      state.commutator.brushes.rightConnected = !state.commutator.brushes.rightConnected;
+    }
   }
 });
 
