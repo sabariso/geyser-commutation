@@ -1049,22 +1049,71 @@ function drawPressureGauge() {
 }
 
 function drawHUD() {
-  ctx.fillStyle = "rgba(15, 23, 42, 0.65)";
-  ctx.fillRect(12, 12, 415, 50);
+  const { commutator, pressure, level } = state;
+  const activeCount = commutator.contacts.filter((c) => c.active).length;
+  const brushCount = (commutator.brushes.leftConnected ? 1 : 0) + (commutator.brushes.rightConnected ? 1 : 0);
+  const progress = Math.min(1, (brushCount * 0.25) + (commutator.dcAligned ? 0.5 : activeCount * 0.1));
+
+  // Top-left info & objective panel
+  ctx.fillStyle = "rgba(15, 23, 42, 0.72)";
+  ctx.strokeStyle = "#334155";
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.roundRect(12, 12, 330, 86, 8);
+  ctx.fill();
+  ctx.stroke();
+
   ctx.fillStyle = "#e2e8f0";
-  ctx.font = "13px system-ui, -apple-system, sans-serif";
-  ctx.fillText(`Level ${state.level}  |  FPS: ${Math.round(state.fps)}  |  State: ${state.player.animState}`, 22, 31);
-  ctx.fillStyle = "#94a3b8";
-  ctx.font = "12px system-ui, -apple-system, sans-serif";
-  ctx.fillText("Move: A/D | Jump: Space | Interact: E | Level: L | Restart: R", 22, 49);
+  ctx.font = "bold 12px system-ui, -apple-system, sans-serif";
+  ctx.fillText(`LEVEL ${level}  |  FPS: ${Math.round(state.fps)}  |  STATE: ${state.player.animState.toUpperCase()}`, 22, 30);
+
+  ctx.font = "11px system-ui, -apple-system, sans-serif";
+  ctx.fillStyle = commutator.dcAligned ? "#22d3ee" : "#f87171";
+  ctx.fillText(`DC: ${commutator.dcAligned ? "STEADY" : "INTERRUPTED"}`, 22, 47);
+
+  ctx.fillStyle = "#fbbf24";
+  const rotorSpeed = (2.4 * (0.4 + activeCount * 0.3) * (commutator.dcAligned ? 1 : 0.35) * (level >= 2 ? 1.85 : 1)).toFixed(1);
+  ctx.fillText(`ROTOR: ${rotorSpeed} rad/s`, 155, 47);
+
+  ctx.fillStyle = "#cbd5e1";
+  const objectiveText = commutator.dcAligned
+    ? "Objective: DC Flow Restored!"
+    : "Objective: Connect brushes [1][2] & opposing contacts";
+  ctx.fillText(objectiveText, 22, 64);
+
+  // Machine progress bar
+  ctx.fillStyle = "#1e293b";
+  ctx.fillRect(22, 73, 306, 8);
+  ctx.fillStyle = commutator.dcAligned ? "#22d3ee" : "#f59e0b";
+  ctx.fillRect(22, 73, 306 * progress, 8);
+
+  // Visual pressure warnings
+  if (pressure >= 0.8) {
+    const flash = Math.sin(state.elapsed * 14) > 0 ? 0.85 : 0.35;
+    ctx.strokeStyle = `rgba(239, 68, 68, ${flash})`;
+    ctx.lineWidth = 6;
+    ctx.strokeRect(3, 3, LOGICAL_WIDTH - 6, LOGICAL_HEIGHT - 6);
+
+    ctx.fillStyle = `rgba(239, 68, 68, ${flash})`;
+    ctx.font = "bold 13px system-ui, -apple-system, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("WARNING: CRITICAL PRESSURE!", LOGICAL_WIDTH / 2, 112);
+    ctx.textAlign = "left";
+  } else if (pressure >= 0.5) {
+    ctx.fillStyle = "#eab308";
+    ctx.font = "bold 11px system-ui, -apple-system, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("CAUTION: PRESSURE RISING", LOGICAL_WIDTH / 2, 110);
+    ctx.textAlign = "left";
+  }
 
   if (state.interactTarget.messageTimer > 0) {
-    ctx.fillStyle = "rgba(15, 23, 42, 0.8)";
-    ctx.fillRect(LOGICAL_WIDTH / 2 - 110, 18, 220, 28);
+    ctx.fillStyle = "rgba(15, 23, 42, 0.85)";
+    ctx.fillRect(LOGICAL_WIDTH / 2 - 115, 122, 230, 26);
     ctx.fillStyle = "#38bdf8";
-    ctx.font = "13px system-ui, -apple-system, sans-serif";
+    ctx.font = "12px system-ui, -apple-system, sans-serif";
     ctx.textAlign = "center";
-    ctx.fillText(state.interactTarget.message, LOGICAL_WIDTH / 2, 37);
+    ctx.fillText(state.interactTarget.message, LOGICAL_WIDTH / 2, 139);
     ctx.textAlign = "left";
   }
 }
