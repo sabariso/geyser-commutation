@@ -88,6 +88,8 @@ const state = {
     rotorAngle: 0,
     contacts: createInitialCommutator(),
     brushes: { leftConnected: true, rightConnected: false },
+    dcAligned: false,
+    dcFlow: 0,
     powerBoost: false,
   },
   interactTarget: {
@@ -319,7 +321,13 @@ function update(dt) {
   state.elapsed += dt;
   const activeCount = state.commutator.contacts.filter((c) => c.active).length;
   const brushesConnected = state.commutator.brushes.leftConnected && state.commutator.brushes.rightConnected;
-  const flowMultiplier = brushesConnected ? 1 : 0.35;
+  const c = state.commutator.contacts;
+  const hasOpposingPair = (c[0].active && c[2].active) || (c[1].active && c[3].active);
+  state.commutator.dcAligned = brushesConnected && hasOpposingPair;
+  const targetFlow = state.commutator.dcAligned ? 1 : 0;
+  state.commutator.dcFlow += (targetFlow - state.commutator.dcFlow) * Math.min(1, dt * 6);
+
+  const flowMultiplier = state.commutator.dcAligned ? 1 : 0.35;
   const levelMultiplier = state.level >= 2 ? 1.85 : 1.0;
   const speedMultiplier = (0.4 + activeCount * 0.3) * flowMultiplier * levelMultiplier * (state.commutator.powerBoost ? 1.6 : 1);
   state.pistonPhase += dt * 2.8 * speedMultiplier;
@@ -953,6 +961,15 @@ function drawCommutatorPanel() {
   ctx.fillStyle = "#94a3b8";
   ctx.font = "10px system-ui, -apple-system, sans-serif";
   ctx.fillText("Click contacts | [1][2] Brushes", cx, cy + 68);
+
+  // DC Flow status indicator
+  ctx.fillStyle = state.commutator.dcAligned ? "#22d3ee" : "#f87171";
+  ctx.font = "bold 10px system-ui, -apple-system, sans-serif";
+  ctx.fillText(
+    state.commutator.dcAligned ? "DC FLOW: STEADY" : "DC FLOW: INTERRUPTED",
+    cx,
+    cy + 55
+  );
   ctx.textAlign = "left";
 }
 
