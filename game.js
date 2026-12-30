@@ -37,11 +37,14 @@ function createInitialCommutator() {
 }
 
 const state = {
+  screen: "menu", // "menu" | "levelSelect" | "playing" | "paused" | "victory" | "gameover"
   level: 1,
   levelName: "Calm Basin",
   elapsed: 0,
   fps: 0,
   pressure: 0.25,
+  stabilizeTimer: 0,
+  menuButtons: [],
   embers: [],
   steamParticles: [],
   sparks: [],
@@ -379,8 +382,11 @@ function loadLevel(levelNum) {
 
   state.commutator.contacts = createInitialCommutator();
   state.commutator.brushes = { leftConnected: true, rightConnected: false };
+  state.commutator.dcAligned = false;
+  state.commutator.dcFlow = 0;
   state.commutator.powerBoost = false;
   state.pressure = 0.25;
+  state.stabilizeTimer = 0;
 
   if (levelNum === 1) {
     state.levelName = "Calm Basin";
@@ -451,6 +457,7 @@ function loadLevel(levelNum) {
 
 function restartGame() {
   loadLevel(state.level);
+  state.screen = "playing";
   state.interactTarget.message = `Level ${state.level}: ${state.levelName} restarted`;
   state.interactTarget.messageTimer = 1.6;
 }
@@ -466,6 +473,10 @@ function triggerInteraction() {
 
 function update(dt) {
   state.elapsed += dt;
+  if (state.screen !== "playing") {
+    return;
+  }
+
   const activeCount = state.commutator.contacts.filter((c) => c.active).length;
   const brushesConnected = state.commutator.brushes.leftConnected && state.commutator.brushes.rightConnected;
   const c = state.commutator.contacts;
@@ -477,6 +488,23 @@ function update(dt) {
   // Pressure rises on electrical interruption, vents on restoration
   const pressureRate = state.commutator.dcAligned ? -0.22 : 0.14 * (state.level >= 2 ? 1.35 : 1);
   state.pressure = Math.max(0.05, Math.min(1, state.pressure + pressureRate * dt));
+
+  // Victory & Game Over checks
+  if (state.pressure >= 1.0) {
+    state.screen = "gameover";
+    playHazardSound();
+    return;
+  }
+  if (state.commutator.dcAligned) {
+    state.stabilizeTimer += dt;
+    if (state.stabilizeTimer >= 2.5) {
+      state.screen = "victory";
+      playSwitchSound(true);
+      return;
+    }
+  } else {
+    state.stabilizeTimer = Math.max(0, state.stabilizeTimer - dt * 0.5);
+  }
 
   const flowMultiplier = state.commutator.dcAligned ? 1 : 0.35;
   const levelMultiplier = state.level >= 2 ? 1.85 : 1.0;
@@ -1351,6 +1379,48 @@ function drawPlatforms() {
   }
 }
 
+function drawOverlayMenu(title, subtitle, buttons) {
+  ctx.fillStyle = "rgba(15, 23, 42, 0.78)";
+  ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+
+  ctx.textAlign = "center";
+  ctx.fillStyle = "#f8fafc";
+  ctx.font = "bold 34px system-ui, -apple-system, sans-serif";
+  ctx.fillText(title, LOGICAL_WIDTH / 2, 165);
+
+  ctx.fillStyle = "#94a3b8";
+  ctx.font = "15px system-ui, -apple-system, sans-serif";
+  ctx.fillText(subtitle, LOGICAL_WIDTH / 2, 200);
+
+  state.menuButtons = [];
+  const btnW = 240;
+  const btnH = 44;
+  const startY = 245;
+
+  buttons.forEach((btn, idx) => {
+    const x = LOGICAL_WIDTH / 2 - btnW / 2;
+    const y = startY + idx * 58;
+    const isHovered =
+      mouse.x >= x && mouse.x <= x + btnW && mouse.y >= y && mouse.y <= y + btnH;
+
+    state.menuButtons.push({ x, y, w: btnW, h: btnH, action: btn.action });
+
+    ctx.fillStyle = isHovered ? "#0284c7" : "#1e293b";
+    ctx.strokeStyle = isHovered ? "#38bdf8" : "#475569";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(x, y, btnW, btnH, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = "#f8fafc";
+    ctx.font = "bold 15px system-ui, -apple-system, sans-serif";
+    ctx.fillText(btn.label, LOGICAL_WIDTH / 2, y + 27);
+  });
+
+  ctx.textAlign = "left";
+}
+
 function render() {
   drawSkyAndAtmosphere();
   drawBackgroundMountains();
@@ -1362,9 +1432,41 @@ function render() {
   drawSteamVents();
   drawPlayer();
   drawParticles();
-  drawCommutatorPanel();
-  drawPressureGauge();
-  drawHUD();
+
+  if (state.screen === "playing") {
+    state.menuButtons = [];
+    drawCommutatorPanel();
+    drawPressureGauge();
+    drawHUD();
+  } else if (state.screen === "menu") {
+    drawOverlayMenu("GEOTHERMAL COMMUTATOR", "Restore DC flow & manage steam pressure", [
+      { label: "Start Game", action: () => { loadLevel(1); state.screen = "playing"; } },
+      { label: "Level Select", action: () => { state.screen = "levelSelect"; } },
+    ]);
+  } else if (state.screen === "levelSelect") {
+    drawOverlayMenu("SELECT LEVEL", "Choose your geothermal sector", [
+      { label: "Level 1: Calm Basin", action: () => { loadLevel(1); state.screen = "playing"; } },
+      { label: "Level 2: Twin Vent Basin", action: () => { loadLevel(2); state.screen = "playing"; } },
+      { label: "Back", action: () => { state.screen = "menu"; } },
+    ]);
+  } else if (state.screen === "paused") {
+    drawOverlayMenu("PAUSED", `Level ${state.level}: ${state.levelName}`, [
+      { label: "Resume (P / Esc)", action: () => { state.screen = "playing"; } },
+      { label: "Restart (R)", action: () => { restartGame(); } },
+      { label: "Main Menu", action: () => { state.screen = "menu"; } },
+    ]);
+  } else if (state.screen === "victory") {
+    const nextLabel = state.level === 1 ? "Next: Twin Vent Basin" : "Play Again";
+    drawOverlayMenu("SYSTEM STABILIZED!", `Level ${state.level}: ${state.levelName} Cleared`, [
+      { label: nextLabel, action: () => { loadLevel(state.level === 1 ? 2 : 1); state.screen = "playing"; } },
+      { label: "Main Menu", action: () => { state.screen = "menu"; } },
+    ]);
+  } else if (state.screen === "gameover") {
+    drawOverlayMenu("CRITICAL OVERPRESSURE", "Geothermal pressure reached 100%", [
+      { label: "Instant Restart (R)", action: () => { restartGame(); } },
+      { label: "Main Menu", action: () => { state.screen = "menu"; } },
+    ]);
+  }
 }
 
 let lastTimestamp = 0;
@@ -1419,6 +1521,16 @@ function handleKey(e, isDown) {
         restartGame();
       }
       break;
+    case "Escape":
+    case "KeyP":
+      if (isDown && !e.repeat) {
+        if (state.screen === "playing") {
+          state.screen = "paused";
+        } else if (state.screen === "paused") {
+          state.screen = "playing";
+        }
+      }
+      break;
     case "Digit1":
       if (isDown && !e.repeat) {
         state.commutator.brushes.leftConnected = !state.commutator.brushes.leftConnected;
@@ -1463,6 +1575,13 @@ canvas.addEventListener("mousemove", (e) => {
   const pos = getCanvasMousePos(e);
   mouse.x = pos.x;
   mouse.y = pos.y;
+  if (state.screen !== "playing") {
+    const overBtn = state.menuButtons.some(
+      (b) => pos.x >= b.x && pos.x <= b.x + b.w && pos.y >= b.y && pos.y <= b.y + b.h
+    );
+    canvas.style.cursor = overBtn ? "pointer" : "default";
+    return;
+  }
   mouse.hoveredContact = findHoveredContact(pos.x, pos.y);
   canvas.style.cursor = mouse.hoveredContact !== -1 ? "pointer" : "default";
 });
@@ -1470,6 +1589,16 @@ canvas.addEventListener("mousemove", (e) => {
 canvas.addEventListener("mousedown", (e) => {
   ensureAudio();
   const pos = getCanvasMousePos(e);
+  if (state.screen !== "playing") {
+    const clickedBtn = state.menuButtons.find(
+      (b) => pos.x >= b.x && pos.x <= b.x + b.w && pos.y >= b.y && pos.y <= b.y + b.h
+    );
+    if (clickedBtn) {
+      playSwitchSound(true);
+      clickedBtn.action();
+    }
+    return;
+  }
   const hitId = findHoveredContact(pos.x, pos.y);
   if (hitId !== -1) {
     const contact = state.commutator.contacts[hitId];
