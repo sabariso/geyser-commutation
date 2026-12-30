@@ -16,6 +16,21 @@ const keys = {
   jump: false,
 };
 
+const mouse = {
+  x: 0,
+  y: 0,
+  hoveredContact: -1,
+};
+
+function createInitialCommutator() {
+  return [
+    { id: 0, label: "C1", active: true, angle: -Math.PI * 0.75 },
+    { id: 1, label: "C2", active: false, angle: -Math.PI * 0.25 },
+    { id: 2, label: "C3", active: true, angle: Math.PI * 0.25 },
+    { id: 3, label: "C4", active: false, angle: Math.PI * 0.75 },
+  ];
+}
+
 const state = {
   elapsed: 0,
   fps: 0,
@@ -30,6 +45,21 @@ const state = {
     { x: 834, y: 342, radius: 18, teeth: 8, speed: -1.6, angle: 0.4, color: "#94a3b8" },
   ],
   pistonPhase: 0,
+  commutator: {
+    cx: 865,
+    cy: 86,
+    radius: 44,
+    contacts: createInitialCommutator(),
+    powerBoost: false,
+  },
+  interactTarget: {
+    x: 705,
+    y: GROUND_Y,
+    range: 56,
+    isNear: false,
+    message: "",
+    messageTimer: 0,
+  },
   player: {
     x: 480,
     y: GROUND_Y,
@@ -122,6 +152,13 @@ function updatePlayer(dt) {
     p.landTimer = Math.max(0, p.landTimer - dt);
   }
 
+  // Check proximity to interactive console
+  const target = state.interactTarget;
+  target.isNear = Math.abs(p.x - target.x) <= target.range && p.onGround;
+  if (target.messageTimer > 0) {
+    target.messageTimer = Math.max(0, target.messageTimer - dt);
+  }
+
   // Determine animation state
   let nextState = "idle";
   if (!p.onGround) {
@@ -140,14 +177,43 @@ function updatePlayer(dt) {
   }
 }
 
+function restartGame() {
+  const p = state.player;
+  p.x = 480;
+  p.y = GROUND_Y;
+  p.vx = 0;
+  p.vy = 0;
+  p.facing = 1;
+  p.onGround = true;
+  p.animState = "idle";
+  p.animTimer = 0;
+  p.landTimer = 0;
+
+  state.commutator.contacts = createInitialCommutator();
+  state.commutator.powerBoost = false;
+  state.interactTarget.message = "System restarted";
+  state.interactTarget.messageTimer = 1.6;
+}
+
+function triggerInteraction() {
+  if (!state.interactTarget.isNear) return;
+  state.commutator.powerBoost = !state.commutator.powerBoost;
+  state.interactTarget.message = state.commutator.powerBoost
+    ? "Turbine Overdrive: ON"
+    : "Turbine Overdrive: OFF";
+  state.interactTarget.messageTimer = 2.0;
+}
+
 function update(dt) {
   state.elapsed += dt;
-  state.pistonPhase += dt * 2.8;
+  const activeCount = state.commutator.contacts.filter((c) => c.active).length;
+  const speedMultiplier = (0.4 + activeCount * 0.3) * (state.commutator.powerBoost ? 1.6 : 1);
+  state.pistonPhase += dt * 2.8 * speedMultiplier;
   updatePlayer(dt);
 
   // Rotate industrial gears
   for (const gear of state.gears) {
-    gear.angle += gear.speed * dt;
+    gear.angle += gear.speed * speedMultiplier * dt;
   }
 
   // Update ambient embers
@@ -399,6 +465,27 @@ function drawIndustrialMachinery() {
   for (const gear of state.gears) {
     drawGear(gear);
   }
+
+  // Interactive console next to plant
+  const target = state.interactTarget;
+  ctx.fillStyle = "#1e293b";
+  ctx.fillRect(target.x - 12, GROUND_Y - 38, 24, 38);
+  ctx.strokeStyle = target.isNear ? "#38bdf8" : "#64748b";
+  ctx.lineWidth = 2;
+  ctx.strokeRect(target.x - 12, GROUND_Y - 38, 24, 38);
+
+  ctx.fillStyle = state.commutator.powerBoost ? "#f97316" : "#22d3ee";
+  ctx.fillRect(target.x - 7, GROUND_Y - 32, 14, 10);
+
+  if (target.isNear) {
+    ctx.fillStyle = "rgba(15, 23, 42, 0.85)";
+    ctx.fillRect(target.x - 42, GROUND_Y - 68, 84, 22);
+    ctx.fillStyle = "#38bdf8";
+    ctx.font = "12px system-ui, -apple-system, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("[E] Interact", target.x, GROUND_Y - 53);
+    ctx.textAlign = "left";
+  }
 }
 
 function drawParticles() {
@@ -542,15 +629,81 @@ function drawPlayer() {
   ctx.restore();
 }
 
+function getContactPosition(contact) {
+  const { cx, cy, radius } = state.commutator;
+  return {
+    x: cx + Math.cos(contact.angle) * radius,
+    y: cy + Math.sin(contact.angle) * radius,
+  };
+}
+
+function drawCommutatorPanel() {
+  const { cx, cy, radius, contacts } = state.commutator;
+
+  // Panel backing
+  ctx.fillStyle = "rgba(15, 23, 42, 0.72)";
+  ctx.strokeStyle = "#334155";
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.roundRect(cx - 82, cy - 68, 164, 146, 10);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = "#cbd5e1";
+  ctx.font = "11px system-ui, -apple-system, sans-serif";
+  ctx.textAlign = "center";
+  ctx.fillText("COMMUTATOR CONTACTS", cx, cy - 50);
+
+  // Commutator ring
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+  ctx.strokeStyle = "#475569";
+  ctx.lineWidth = 6;
+  ctx.stroke();
+
+  // Contact nodes
+  for (const contact of contacts) {
+    const pos = getContactPosition(contact);
+    const isHovered = mouse.hoveredContact === contact.id;
+
+    ctx.beginPath();
+    ctx.arc(pos.x, pos.y, isHovered ? 13 : 11, 0, Math.PI * 2);
+    ctx.fillStyle = contact.active ? "#22d3ee" : "#334155";
+    ctx.fill();
+    ctx.lineWidth = isHovered ? 2.5 : 1.5;
+    ctx.strokeStyle = isHovered ? "#f8fafc" : "#64748b";
+    ctx.stroke();
+
+    ctx.fillStyle = contact.active ? "#0f172a" : "#cbd5e1";
+    ctx.font = "bold 10px system-ui, -apple-system, sans-serif";
+    ctx.fillText(contact.label, pos.x, pos.y + 3.5);
+  }
+
+  ctx.fillStyle = "#94a3b8";
+  ctx.font = "10px system-ui, -apple-system, sans-serif";
+  ctx.fillText("Click contacts to toggle", cx, cy + 68);
+  ctx.textAlign = "left";
+}
+
 function drawHUD() {
   ctx.fillStyle = "rgba(15, 23, 42, 0.65)";
-  ctx.fillRect(12, 12, 340, 48);
+  ctx.fillRect(12, 12, 415, 50);
   ctx.fillStyle = "#e2e8f0";
   ctx.font = "13px system-ui, -apple-system, sans-serif";
   ctx.fillText(`Geothermal World  |  FPS: ${Math.round(state.fps)}  |  State: ${state.player.animState}`, 22, 31);
   ctx.fillStyle = "#94a3b8";
   ctx.font = "12px system-ui, -apple-system, sans-serif";
-  ctx.fillText("Controls: A/D or Arrows to move, Space/W to jump", 22, 49);
+  ctx.fillText("Move: A/D or Arrows | Jump: Space/W | Interact: E | Restart: R", 22, 49);
+
+  if (state.interactTarget.messageTimer > 0) {
+    ctx.fillStyle = "rgba(15, 23, 42, 0.8)";
+    ctx.fillRect(LOGICAL_WIDTH / 2 - 110, 18, 220, 28);
+    ctx.fillStyle = "#38bdf8";
+    ctx.font = "13px system-ui, -apple-system, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(state.interactTarget.message, LOGICAL_WIDTH / 2, 37);
+    ctx.textAlign = "left";
+  }
 }
 
 function render() {
@@ -561,6 +714,7 @@ function render() {
   drawIndustrialMachinery();
   drawPlayer();
   drawParticles();
+  drawCommutatorPanel();
   drawHUD();
 }
 
@@ -601,8 +755,56 @@ function handleKey(e, isDown) {
       keys.jump = isDown;
       if (isDown) e.preventDefault();
       break;
+    case "KeyE":
+    case "Enter":
+      if (isDown && !e.repeat) {
+        triggerInteraction();
+      }
+      break;
+    case "KeyR":
+      if (isDown && !e.repeat) {
+        restartGame();
+      }
+      break;
   }
 }
+
+function getCanvasMousePos(e) {
+  const rect = canvas.getBoundingClientRect();
+  return {
+    x: ((e.clientX - rect.left) / rect.width) * LOGICAL_WIDTH,
+    y: ((e.clientY - rect.top) / rect.height) * LOGICAL_HEIGHT,
+  };
+}
+
+function findHoveredContact(mx, my) {
+  for (const contact of state.commutator.contacts) {
+    const pos = getContactPosition(contact);
+    const dx = mx - pos.x;
+    const dy = my - pos.y;
+    if (dx * dx + dy * dy <= 14 * 14) {
+      return contact.id;
+    }
+  }
+  return -1;
+}
+
+canvas.addEventListener("mousemove", (e) => {
+  const pos = getCanvasMousePos(e);
+  mouse.x = pos.x;
+  mouse.y = pos.y;
+  mouse.hoveredContact = findHoveredContact(pos.x, pos.y);
+  canvas.style.cursor = mouse.hoveredContact !== -1 ? "pointer" : "default";
+});
+
+canvas.addEventListener("mousedown", (e) => {
+  const pos = getCanvasMousePos(e);
+  const hitId = findHoveredContact(pos.x, pos.y);
+  if (hitId !== -1) {
+    const contact = state.commutator.contacts[hitId];
+    contact.active = !contact.active;
+  }
+});
 
 setupCanvas();
 initEmbers();
