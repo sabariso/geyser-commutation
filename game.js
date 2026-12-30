@@ -37,6 +37,7 @@ function createInitialCommutator() {
 }
 
 const state = {
+  level: 1,
   elapsed: 0,
   fps: 0,
   embers: [],
@@ -319,9 +320,10 @@ function update(dt) {
   const activeCount = state.commutator.contacts.filter((c) => c.active).length;
   const brushesConnected = state.commutator.brushes.leftConnected && state.commutator.brushes.rightConnected;
   const flowMultiplier = brushesConnected ? 1 : 0.35;
-  const speedMultiplier = (0.4 + activeCount * 0.3) * flowMultiplier * (state.commutator.powerBoost ? 1.6 : 1);
+  const levelMultiplier = state.level >= 2 ? 1.85 : 1.0;
+  const speedMultiplier = (0.4 + activeCount * 0.3) * flowMultiplier * levelMultiplier * (state.commutator.powerBoost ? 1.6 : 1);
   state.pistonPhase += dt * 2.8 * speedMultiplier;
-  state.commutator.rotorAngle += dt * 2.2 * speedMultiplier;
+  state.commutator.rotorAngle = (state.commutator.rotorAngle + dt * 2.4 * speedMultiplier) % (Math.PI * 2);
   updatePlayer(dt);
 
   // Rotate industrial gears
@@ -959,10 +961,10 @@ function drawHUD() {
   ctx.fillRect(12, 12, 415, 50);
   ctx.fillStyle = "#e2e8f0";
   ctx.font = "13px system-ui, -apple-system, sans-serif";
-  ctx.fillText(`Geothermal World  |  FPS: ${Math.round(state.fps)}  |  State: ${state.player.animState}`, 22, 31);
+  ctx.fillText(`Level ${state.level}  |  FPS: ${Math.round(state.fps)}  |  State: ${state.player.animState}`, 22, 31);
   ctx.fillStyle = "#94a3b8";
   ctx.font = "12px system-ui, -apple-system, sans-serif";
-  ctx.fillText("Move: A/D or Arrows | Jump: Space/W | Interact: E | Restart: R", 22, 49);
+  ctx.fillText("Move: A/D | Jump: Space | Interact: E | Level: L | Restart: R", 22, 49);
 
   if (state.interactTarget.messageTimer > 0) {
     ctx.fillStyle = "rgba(15, 23, 42, 0.8)";
@@ -1107,6 +1109,13 @@ function handleKey(e, isDown) {
     case "Digit2":
       if (isDown && !e.repeat) {
         state.commutator.brushes.rightConnected = !state.commutator.brushes.rightConnected;
+      }
+      break;
+    case "KeyL":
+      if (isDown && !e.repeat) {
+        state.level = state.level === 1 ? 2 : 1;
+        state.interactTarget.message = `Switched to Level ${state.level}`;
+        state.interactTarget.messageTimer = 1.5;
       }
       break;
   }
