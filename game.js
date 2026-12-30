@@ -44,6 +44,7 @@ const state = {
   pressure: 0.25,
   embers: [],
   steamParticles: [],
+  sparks: [],
   geysers: [
     {
       x: 275,
@@ -120,8 +121,63 @@ const state = {
   },
 };
 
+let audioCtx = null;
+
+function ensureAudio() {
+  if (!audioCtx) {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (AudioCtx) {
+      audioCtx = new AudioCtx();
+    }
+  }
+  if (audioCtx && audioCtx.state === "suspended") {
+    audioCtx.resume();
+  }
+}
+
+function playTone(freqStart, freqEnd, duration, type = "sine", gainVal = 0.08) {
+  if (!audioCtx) return;
+  const now = audioCtx.currentTime;
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.type = type;
+  osc.frequency.setValueAtTime(freqStart, now);
+  osc.frequency.exponentialRampToValueAtTime(Math.max(20, freqEnd), now + duration);
+  gain.gain.setValueAtTime(gainVal, now);
+  gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+  osc.connect(gain);
+  gain.connect(audioCtx.destination);
+  osc.start(now);
+  osc.stop(now + duration);
+}
+
+function playJumpSound() {
+  playTone(220, 480, 0.12, "triangle", 0.07);
+}
+
+function playSwitchSound(active) {
+  playTone(active ? 520 : 320, active ? 780 : 210, 0.08, "square", 0.05);
+}
+
+function playHazardSound() {
+  playTone(160, 75, 0.18, "sawtooth", 0.08);
+}
+
+function spawnSparks(x, y, count = 8) {
+  for (let i = 0; i < count; i++) {
+    const angle = Math.random() * Math.PI * 2;
+    const speed = 60 + Math.random() * 140;
+    state.sparks.push({
+      x,
+      y,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed - 40,
+      life: 0,
+      maxLife: 0.25 + Math.random() * 0.25,
+    });
+  }
+}
 function setupCanvas() {
-  const dpr = window.devicePixelRatio || 1;
   canvas.width = LOGICAL_WIDTH * dpr;
   canvas.height = LOGICAL_HEIGHT * dpr;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -194,6 +250,7 @@ function updatePlayer(dt) {
     p.coyoteTimer = 0;
     p.jumpBufferTimer = 0;
     p.landTimer = 0;
+    playJumpSound();
   }
 
   // Variable jump height when releasing jump early
@@ -276,6 +333,7 @@ function updatePlayer(dt) {
     p.vx = p.x < 390 ? -220 : 220;
     p.onGround = false;
     p.hazardTimer = 0.35;
+    playHazardSound();
     state.interactTarget.message = "Hazard: Superheated Pool!";
     state.interactTarget.messageTimer = 1.2;
   }
@@ -463,6 +521,7 @@ function update(dt) {
         p.vy = Math.min(p.vy, -240);
         p.onGround = false;
         p.hazardTimer = 0.35;
+        playHazardSound();
       }
     }
   }
@@ -484,6 +543,22 @@ function update(dt) {
     p.y += p.vy * dt;
     p.vy *= 0.985;
     p.radius += 10 * dt;
+  }
+
+  // Update electrical sparks
+  if (state.commutator.dcAligned && Math.random() < 0.18) {
+    spawnSparks(835 - 24, 248, 2);
+  }
+  for (let i = state.sparks.length - 1; i >= 0; i--) {
+    const s = state.sparks[i];
+    s.life += dt;
+    if (s.life >= s.maxLife) {
+      state.sparks.splice(i, 1);
+      continue;
+    }
+    s.vy += 380 * dt;
+    s.x += s.vx * dt;
+    s.y += s.vy * dt;
   }
 }
 
@@ -730,6 +805,21 @@ function drawCommutatorMachine() {
     ctx.stroke();
   }
 
+  // Glowing current lines when DC flow is active
+  if (state.commutator.dcFlow > 0.15) {
+    const alpha = state.commutator.dcFlow * (0.65 + Math.sin(state.elapsed * 12) * 0.25);
+    ctx.strokeStyle = `rgba(34, 211, 238, ${alpha.toFixed(2)})`;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(mx - 32, my - 22);
+    ctx.lineTo(754, 226);
+    ctx.lineTo(754, 315);
+    ctx.moveTo(742, 340);
+    ctx.lineTo(705, 340);
+    ctx.lineTo(705, GROUND_Y - 38);
+    ctx.stroke();
+  }
+
   // Electrical indicator LEDs
   for (let i = 0; i < 4; i++) {
     const ledOn = state.commutator.contacts[i].active;
@@ -864,6 +954,13 @@ function drawParticles() {
     ctx.arc(e.x, e.y, e.radius, 0, Math.PI * 2);
     ctx.fillStyle = `hsla(${e.hue}, 95%, 62%, ${e.alpha})`;
     ctx.fill();
+  }
+
+  // Electrical sparks
+  for (const s of state.sparks) {
+    const alpha = 1 - s.life / s.maxLife;
+    ctx.fillStyle = `rgba(103, 232, 249, ${alpha.toFixed(2)})`;
+    ctx.fillRect(s.x - 1.5, s.y - 1.5, 3, 3);
   }
 }
 
@@ -1273,6 +1370,7 @@ function gameLoop(timestamp) {
 }
 
 function handleKey(e, isDown) {
+  if (isDown) ensureAudio();
   switch (e.code) {
     case "ArrowLeft":
     case "KeyA":
@@ -1351,11 +1449,14 @@ canvas.addEventListener("mousemove", (e) => {
 });
 
 canvas.addEventListener("mousedown", (e) => {
+  ensureAudio();
   const pos = getCanvasMousePos(e);
   const hitId = findHoveredContact(pos.x, pos.y);
   if (hitId !== -1) {
     const contact = state.commutator.contacts[hitId];
     contact.active = !contact.active;
+    playSwitchSound(contact.active);
+    spawnSparks(835, 248, 6);
     return;
   }
 
@@ -1365,8 +1466,12 @@ canvas.addEventListener("mousedown", (e) => {
   if (Math.abs(pos.y - my) <= 14) {
     if (pos.x >= mx - 44 && pos.x <= mx - 20) {
       state.commutator.brushes.leftConnected = !state.commutator.brushes.leftConnected;
+      playSwitchSound(state.commutator.brushes.leftConnected);
+      spawnSparks(mx - 24, my, 8);
     } else if (pos.x >= mx + 20 && pos.x <= mx + 44) {
       state.commutator.brushes.rightConnected = !state.commutator.brushes.rightConnected;
+      playSwitchSound(state.commutator.brushes.rightConnected);
+      spawnSparks(mx + 24, my, 8);
     }
   }
 });
