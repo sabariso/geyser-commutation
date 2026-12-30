@@ -51,10 +51,18 @@ const state = {
   ],
   pistonPhase: 0,
   platforms: [
-    { x: 110, y: 340, width: 140, height: 18, style: "rock" },
-    { x: 310, y: 275, width: 160, height: 18, style: "metal" },
-    { x: 540, y: 325, width: 135, height: 18, style: "rock" },
-    { x: 720, y: 290, width: 185, height: 16, style: "metal" },
+    // Left stepped rocky ascent
+    { x: 45, y: 355, width: 130, height: 22, style: "rock", safe: true },
+    { x: 195, y: 290, width: 120, height: 20, style: "rock" },
+    { x: 80, y: 225, width: 115, height: 20, style: "rock" },
+
+    // Central elevated path & bridge
+    { x: 355, y: 245, width: 165, height: 16, style: "metal", safe: true },
+    { x: 555, y: 285, width: 130, height: 16, style: "metal" },
+
+    // Right industrial deck & upper catwalk
+    { x: 720, y: 290, width: 185, height: 16, style: "metal", safe: true },
+    { x: 645, y: 215, width: 150, height: 14, style: "metal" },
   ],
   commutator: {
     cx: 865,
@@ -792,21 +800,57 @@ function drawHUD() {
 function drawPlatforms() {
   for (const plat of state.platforms) {
     if (plat.style === "rock") {
-      ctx.fillStyle = "#452936";
-      ctx.fillRect(plat.x, plat.y, plat.width, plat.height);
-      ctx.fillStyle = "#6b4254";
-      ctx.fillRect(plat.x, plat.y, plat.width, 5);
-      ctx.strokeStyle = "rgba(251, 146, 60, 0.35)";
+      // Rocky platform with jagged underside
+      ctx.beginPath();
+      ctx.moveTo(plat.x, plat.y);
+      ctx.lineTo(plat.x + plat.width, plat.y);
+      ctx.lineTo(plat.x + plat.width - 8, plat.y + plat.height);
+      ctx.lineTo(plat.x + plat.width * 0.65, plat.y + plat.height + 5);
+      ctx.lineTo(plat.x + plat.width * 0.35, plat.y + plat.height - 2);
+      ctx.lineTo(plat.x + 10, plat.y + plat.height + 4);
+      ctx.closePath();
+
+      const rockGrad = ctx.createLinearGradient(plat.x, plat.y, plat.x, plat.y + plat.height);
+      rockGrad.addColorStop(0, "#6b4254");
+      rockGrad.addColorStop(0.3, "#452936");
+      rockGrad.addColorStop(1, "#26171f");
+      ctx.fillStyle = rockGrad;
+      ctx.fill();
+
+      ctx.strokeStyle = "rgba(251, 146, 60, 0.45)";
       ctx.lineWidth = 1.5;
-      ctx.strokeRect(plat.x, plat.y, plat.width, plat.height);
+      ctx.stroke();
     } else {
+      // Industrial steel catwalk with support struts
       ctx.fillStyle = "#334155";
       ctx.fillRect(plat.x, plat.y, plat.width, plat.height);
+
+      // Top deck plate
       ctx.fillStyle = "#64748b";
       ctx.fillRect(plat.x, plat.y, plat.width, 4);
+
+      // Guardrail posts
+      ctx.strokeStyle = "rgba(148, 163, 184, 0.45)";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      for (let rx = plat.x + 8; rx < plat.x + plat.width - 4; rx += 28) {
+        ctx.moveTo(rx, plat.y);
+        ctx.lineTo(rx, plat.y - 10);
+      }
+      ctx.moveTo(plat.x + 8, plat.y - 10);
+      ctx.lineTo(plat.x + plat.width - 8, plat.y - 10);
+      ctx.stroke();
+
       ctx.strokeStyle = "#94a3b8";
       ctx.lineWidth = 1;
       ctx.strokeRect(plat.x, plat.y, plat.width, plat.height);
+    }
+
+    // Safe landing zone indicator
+    if (plat.safe) {
+      ctx.fillStyle = "#22d3ee";
+      ctx.fillRect(plat.x + 8, plat.y + 1, 18, 3);
+      ctx.fillRect(plat.x + plat.width - 26, plat.y + 1, 18, 3);
     }
   }
 }
