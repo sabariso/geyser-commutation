@@ -40,6 +40,7 @@ const state = {
   level: 1,
   elapsed: 0,
   fps: 0,
+  pressure: 0.25,
   embers: [],
   steamParticles: [],
   geysers: [
@@ -304,6 +305,7 @@ function restartGame() {
   state.commutator.contacts = createInitialCommutator();
   state.commutator.brushes = { leftConnected: true, rightConnected: false };
   state.commutator.powerBoost = false;
+  state.pressure = 0.25;
   state.interactTarget.message = "System restarted";
   state.interactTarget.messageTimer = 1.6;
 }
@@ -326,6 +328,10 @@ function update(dt) {
   state.commutator.dcAligned = brushesConnected && hasOpposingPair;
   const targetFlow = state.commutator.dcAligned ? 1 : 0;
   state.commutator.dcFlow += (targetFlow - state.commutator.dcFlow) * Math.min(1, dt * 6);
+
+  // Pressure rises on electrical interruption, vents on restoration
+  const pressureRate = state.commutator.dcAligned ? -0.22 : 0.14 * (state.level >= 2 ? 1.35 : 1);
+  state.pressure = Math.max(0.05, Math.min(1, state.pressure + pressureRate * dt));
 
   const flowMultiplier = state.commutator.dcAligned ? 1 : 0.35;
   const levelMultiplier = state.level >= 2 ? 1.85 : 1.0;
@@ -973,6 +979,57 @@ function drawCommutatorPanel() {
   ctx.textAlign = "left";
 }
 
+function drawPressureGauge() {
+  const cx = LOGICAL_WIDTH / 2;
+  const cy = 72;
+  const r = 42;
+  const startA = Math.PI;
+  const endA = Math.PI * 2;
+
+  // Gauge backing
+  ctx.fillStyle = "rgba(15, 23, 42, 0.72)";
+  ctx.strokeStyle = "#334155";
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.roundRect(cx - 64, 12, 128, 82, 10);
+  ctx.fill();
+  ctx.stroke();
+
+  // Green (0-50%), Yellow (50-80%), Red (80-100%)
+  const zones = [
+    { from: 0, to: 0.5, color: "#22c55e" },
+    { from: 0.5, to: 0.8, color: "#eab308" },
+    { from: 0.8, to: 1.0, color: "#ef4444" },
+  ];
+  for (const z of zones) {
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, startA + z.from * Math.PI, startA + z.to * Math.PI);
+    ctx.strokeStyle = z.color;
+    ctx.lineWidth = 8;
+    ctx.stroke();
+  }
+
+  // Needle
+  const needleA = startA + state.pressure * (endA - startA);
+  ctx.beginPath();
+  ctx.moveTo(cx, cy);
+  ctx.lineTo(cx + Math.cos(needleA) * (r - 6), cy + Math.sin(needleA) * (r - 6));
+  ctx.strokeStyle = "#f8fafc";
+  ctx.lineWidth = 2.5;
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.arc(cx, cy, 4, 0, Math.PI * 2);
+  ctx.fillStyle = "#f8fafc";
+  ctx.fill();
+
+  ctx.fillStyle = "#cbd5e1";
+  ctx.font = "bold 10px system-ui, -apple-system, sans-serif";
+  ctx.textAlign = "center";
+  ctx.fillText(`PRESSURE ${Math.round(state.pressure * 100)}%`, cx, 88);
+  ctx.textAlign = "left";
+}
+
 function drawHUD() {
   ctx.fillStyle = "rgba(15, 23, 42, 0.65)";
   ctx.fillRect(12, 12, 415, 50);
@@ -1064,6 +1121,7 @@ function render() {
   drawPlayer();
   drawParticles();
   drawCommutatorPanel();
+  drawPressureGauge();
   drawHUD();
 }
 
