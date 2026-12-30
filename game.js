@@ -3,18 +3,24 @@ const ctx = canvas.getContext("2d");
 
 const LOGICAL_WIDTH = 960;
 const LOGICAL_HEIGHT = 540;
-const MAX_DELTA_TIME = 0.05; // Clamp dt to 50ms to prevent large jumps on tab switch
+const MAX_DELTA_TIME = 0.05;
+
+const GROUND_Y = 420;
 
 const state = {
   elapsed: 0,
   fps: 0,
-  ball: {
-    x: LOGICAL_WIDTH / 2,
-    y: LOGICAL_HEIGHT / 2,
-    radius: 20,
-    vx: 220,
-    vy: 160,
-  },
+  embers: [],
+  steamParticles: [],
+  geysers: [
+    { x: 185, y: GROUND_Y + 6, timer: 0, cycle: 4.5, activeDuration: 1.8 },
+    { x: 650, y: GROUND_Y + 10, timer: 2.1, cycle: 5.2, activeDuration: 2.0 },
+  ],
+  gears: [
+    { x: 790, y: 315, radius: 26, teeth: 10, speed: 1.1, angle: 0, color: "#64748b" },
+    { x: 834, y: 342, radius: 18, teeth: 8, speed: -1.6, angle: 0.4, color: "#94a3b8" },
+  ],
+  pistonPhase: 0,
 };
 
 function setupCanvas() {
@@ -24,66 +30,332 @@ function setupCanvas() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 }
 
-function update(dt) {
-  state.elapsed += dt;
-
-  const { ball } = state;
-  ball.x += ball.vx * dt;
-  ball.y += ball.vy * dt;
-
-  if (ball.x - ball.radius < 0) {
-    ball.x = ball.radius;
-    ball.vx *= -1;
-  } else if (ball.x + ball.radius > LOGICAL_WIDTH) {
-    ball.x = LOGICAL_WIDTH - ball.radius;
-    ball.vx *= -1;
-  }
-
-  if (ball.y - ball.radius < 0) {
-    ball.y = ball.radius;
-    ball.vy *= -1;
-  } else if (ball.y + ball.radius > LOGICAL_HEIGHT) {
-    ball.y = LOGICAL_HEIGHT - ball.radius;
-    ball.vy *= -1;
+function initEmbers() {
+  state.embers = [];
+  for (let i = 0; i < 45; i++) {
+    state.embers.push({
+      x: Math.random() * LOGICAL_WIDTH,
+      y: Math.random() * LOGICAL_HEIGHT,
+      radius: 1 + Math.random() * 2.2,
+      vy: -(12 + Math.random() * 26),
+      vx: (Math.random() - 0.5) * 14,
+      alpha: 0.3 + Math.random() * 0.6,
+      hue: Math.random() > 0.35 ? 24 : 45, // orange or gold
+    });
   }
 }
 
-function render() {
-  // Clear canvas
-  ctx.fillStyle = "#1e293b";
+function spawnSteam(x, y, count, speedScale = 1) {
+  for (let i = 0; i < count; i++) {
+    state.steamParticles.push({
+      x: x + (Math.random() - 0.5) * 14,
+      y,
+      vx: (Math.random() - 0.5) * 36 * speedScale,
+      vy: -(90 + Math.random() * 140) * speedScale,
+      radius: 5 + Math.random() * 10,
+      life: 0,
+      maxLife: 0.9 + Math.random() * 0.9,
+      tint: Math.random() > 0.25 ? "rgba(224, 242, 254," : "rgba(253, 224, 71,",
+    });
+  }
+}
+
+function update(dt) {
+  state.elapsed += dt;
+  state.pistonPhase += dt * 2.8;
+
+  // Rotate industrial gears
+  for (const gear of state.gears) {
+    gear.angle += gear.speed * dt;
+  }
+
+  // Update ambient embers
+  for (const e of state.embers) {
+    e.x += (e.vx + Math.sin(state.elapsed * 1.5 + e.y * 0.02) * 8) * dt;
+    e.y += e.vy * dt;
+    if (e.y < -10) {
+      e.y = LOGICAL_HEIGHT + 10;
+      e.x = Math.random() * LOGICAL_WIDTH;
+    }
+    if (e.x < -10) e.x = LOGICAL_WIDTH + 10;
+    if (e.x > LOGICAL_WIDTH + 10) e.x = -10;
+  }
+
+  // Update geysers
+  for (const g of state.geysers) {
+    g.timer = (g.timer + dt) % g.cycle;
+    if (g.timer < g.activeDuration) {
+      spawnSteam(g.x, g.y - 6, 2, 1.1);
+    } else if (Math.random() < 0.2) {
+      spawnSteam(g.x, g.y - 4, 1, 0.35);
+    }
+  }
+
+  // Industrial smokestack vent
+  if (Math.random() < 0.35) {
+    spawnSteam(875, 198, 1, 0.4);
+  }
+
+  // Update steam particles
+  for (let i = state.steamParticles.length - 1; i >= 0; i--) {
+    const p = state.steamParticles[i];
+    p.life += dt;
+    if (p.life >= p.maxLife) {
+      state.steamParticles.splice(i, 1);
+      continue;
+    }
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+    p.vy *= 0.985;
+    p.radius += 10 * dt;
+  }
+}
+
+function drawSkyAndAtmosphere() {
+  const skyGrad = ctx.createLinearGradient(0, 0, 0, GROUND_Y);
+  skyGrad.addColorStop(0, "#160a2c");
+  skyGrad.addColorStop(0.42, "#3b1747");
+  skyGrad.addColorStop(0.76, "#88292f");
+  skyGrad.addColorStop(1, "#d97706");
+  ctx.fillStyle = skyGrad;
   ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
 
-  // Subtle background grid
-  ctx.strokeStyle = "rgba(148, 163, 184, 0.08)";
-  ctx.lineWidth = 1;
-  const gridSize = 40;
-  for (let x = gridSize; x < LOGICAL_WIDTH; x += gridSize) {
-    ctx.beginPath();
-    ctx.moveTo(x, 0);
-    ctx.lineTo(x, LOGICAL_HEIGHT);
-    ctx.stroke();
-  }
-  for (let y = gridSize; y < LOGICAL_HEIGHT; y += gridSize) {
-    ctx.beginPath();
-    ctx.moveTo(0, y);
-    ctx.lineTo(LOGICAL_WIDTH, y);
-    ctx.stroke();
-  }
+  // Atmospheric geothermal glow on horizon
+  const sunGlow = ctx.createRadialGradient(480, GROUND_Y - 20, 20, 480, GROUND_Y - 20, 360);
+  sunGlow.addColorStop(0, "rgba(251, 146, 60, 0.45)");
+  sunGlow.addColorStop(0.5, "rgba(234, 88, 12, 0.18)");
+  sunGlow.addColorStop(1, "rgba(234, 88, 12, 0)");
+  ctx.fillStyle = sunGlow;
+  ctx.fillRect(0, 0, LOGICAL_WIDTH, GROUND_Y);
+}
 
-  // Animated test entity
-  const { ball } = state;
+function drawMountainLayer(points, fillStyle, glowColor) {
   ctx.beginPath();
-  ctx.arc(ball.x, ball.y, ball.radius, 0, Math.PI * 2);
-  ctx.fillStyle = "#38bdf8";
+  ctx.moveTo(0, GROUND_Y);
+  for (const [px, py] of points) {
+    ctx.lineTo(px, py);
+  }
+  ctx.lineTo(LOGICAL_WIDTH, GROUND_Y);
+  ctx.closePath();
+  ctx.fillStyle = fillStyle;
   ctx.fill();
-  ctx.lineWidth = 3;
-  ctx.strokeStyle = "#bae6fd";
+
+  if (glowColor) {
+    ctx.strokeStyle = glowColor;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+  }
+}
+
+function drawBackgroundMountains() {
+  // Far volcanic peaks
+  drawMountainLayer(
+    [
+      [0, 320],
+      [110, 220],
+      [210, 270],
+      [340, 175],
+      [455, 265],
+      [580, 195],
+      [710, 255],
+      [840, 185],
+      [960, 260],
+    ],
+    "#28133b",
+    "rgba(251, 146, 60, 0.18)"
+  );
+
+  // Midground basalt ridges
+  drawMountainLayer(
+    [
+      [0, 355],
+      [85, 295],
+      [190, 340],
+      [295, 260],
+      [410, 335],
+      [525, 275],
+      [645, 340],
+      [770, 285],
+      [890, 335],
+      [960, 310],
+    ],
+    "#3a1c36",
+    "rgba(245, 158, 11, 0.22)"
+  );
+}
+
+function drawGeothermalPoolsAndGround() {
+  // Base volcanic ground
+  const groundGrad = ctx.createLinearGradient(0, GROUND_Y, 0, LOGICAL_HEIGHT);
+  groundGrad.addColorStop(0, "#291b25");
+  groundGrad.addColorStop(0.35, "#1c131a");
+  groundGrad.addColorStop(1, "#0f0a0e");
+  ctx.fillStyle = groundGrad;
+  ctx.fillRect(0, GROUND_Y, LOGICAL_WIDTH, LOGICAL_HEIGHT - GROUND_Y);
+
+  // Glowing magma veins in ground
+  ctx.strokeStyle = "rgba(249, 115, 22, 0.55)";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(40, GROUND_Y + 42);
+  ctx.lineTo(130, GROUND_Y + 58);
+  ctx.lineTo(220, GROUND_Y + 48);
+  ctx.moveTo(420, GROUND_Y + 65);
+  ctx.lineTo(520, GROUND_Y + 52);
+  ctx.lineTo(610, GROUND_Y + 75);
   ctx.stroke();
 
-  // HUD
+  // Colorful turquoise mineral pool
+  const shimmer = Math.sin(state.elapsed * 2.2) * 0.08 + 0.92;
+  const poolGrad = ctx.createLinearGradient(300, GROUND_Y + 12, 480, GROUND_Y + 34);
+  poolGrad.addColorStop(0, `rgba(20, 184, 166, ${shimmer})`);
+  poolGrad.addColorStop(0.5, `rgba(34, 211, 238, ${shimmer})`);
+  poolGrad.addColorStop(1, `rgba(245, 158, 11, ${shimmer * 0.85})`);
+
+  ctx.beginPath();
+  ctx.ellipse(390, GROUND_Y + 24, 95, 14, 0, 0, Math.PI * 2);
+  ctx.fillStyle = poolGrad;
+  ctx.fill();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = "#f59e0b";
+  ctx.stroke();
+}
+
+function drawVolcanicRock(x, y, width, height, highlightColor = "#573b46") {
+  ctx.beginPath();
+  ctx.moveTo(x, y);
+  ctx.lineTo(x + width * 0.22, y - height * 0.85);
+  ctx.lineTo(x + width * 0.58, y - height);
+  ctx.lineTo(x + width * 0.88, y - height * 0.55);
+  ctx.lineTo(x + width, y);
+  ctx.closePath();
+
+  const rockGrad = ctx.createLinearGradient(x, y - height, x, y);
+  rockGrad.addColorStop(0, highlightColor);
+  rockGrad.addColorStop(1, "#1e141b");
+  ctx.fillStyle = rockGrad;
+  ctx.fill();
+
+  // Warm rim light on top-left edge
+  ctx.strokeStyle = "rgba(251, 146, 60, 0.35)";
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(x, y);
+  ctx.lineTo(x + width * 0.22, y - height * 0.85);
+  ctx.lineTo(x + width * 0.58, y - height);
+  ctx.stroke();
+}
+
+function drawVolcanicRocks() {
+  drawVolcanicRock(25, GROUND_Y + 8, 95, 52, "#5b3a47");
+  drawVolcanicRock(140, GROUND_Y + 10, 90, 26, "#4d313d");
+  drawVolcanicRock(250, GROUND_Y + 14, 65, 34, "#63414e");
+  drawVolcanicRock(515, GROUND_Y + 12, 85, 44, "#593845");
+  drawVolcanicRock(605, GROUND_Y + 14, 92, 24, "#4b303c");
+}
+
+function drawGear(gear) {
+  ctx.save();
+  ctx.translate(gear.x, gear.y);
+  ctx.rotate(gear.angle);
+
+  ctx.fillStyle = gear.color;
+  ctx.strokeStyle = "#334155";
+  ctx.lineWidth = 2;
+
+  for (let i = 0; i < gear.teeth; i++) {
+    const a = (i / gear.teeth) * Math.PI * 2;
+    ctx.save();
+    ctx.rotate(a);
+    ctx.fillRect(-4, -gear.radius - 6, 8, 8);
+    ctx.restore();
+  }
+
+  ctx.beginPath();
+  ctx.arc(0, 0, gear.radius, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.arc(0, 0, gear.radius * 0.35, 0, Math.PI * 2);
+  ctx.fillStyle = "#1e293b";
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawIndustrialMachinery() {
+  // Main geothermal plant housing
+  ctx.fillStyle = "#334155";
+  ctx.fillRect(720, 290, 185, GROUND_Y - 290 + 8);
+  ctx.strokeStyle = "#64748b";
+  ctx.lineWidth = 2;
+  ctx.strokeRect(720, 290, 185, GROUND_Y - 290 + 8);
+
+  // Smokestack
+  ctx.fillStyle = "#475569";
+  ctx.fillRect(855, 200, 40, 90);
+  ctx.fillStyle = "#f97316";
+  ctx.fillRect(853, 212, 44, 8);
+
+  // Horizontal pipes
+  ctx.fillStyle = "#475569";
+  ctx.fillRect(675, 350, 50, 16);
+  ctx.fillRect(675, 350, 16, GROUND_Y - 350 + 6);
+
+  // Pulsing energy core window
+  const pulse = 0.65 + Math.sin(state.elapsed * 4) * 0.35;
+  ctx.fillStyle = `rgba(34, 211, 238, ${pulse})`;
+  ctx.fillRect(742, 315, 24, 52);
+  ctx.strokeStyle = "#0891b2";
+  ctx.strokeRect(742, 315, 24, 52);
+
+  // Moving piston
+  const pistonOffset = Math.sin(state.pistonPhase) * 12;
   ctx.fillStyle = "#94a3b8";
-  ctx.font = "14px system-ui, -apple-system, sans-serif";
-  ctx.fillText(`FPS: ${Math.round(state.fps)}`, 16, 28);
+  ctx.fillRect(748, 382 + pistonOffset, 12, 28);
+
+  // Rotating gears
+  for (const gear of state.gears) {
+    drawGear(gear);
+  }
+}
+
+function drawParticles() {
+  // Steam & geyser plumes
+  for (const p of state.steamParticles) {
+    const progress = p.life / p.maxLife;
+    const alpha = (1 - progress) * 0.55;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+    ctx.fillStyle = `${p.tint} ${alpha.toFixed(3)})`;
+    ctx.fill();
+  }
+
+  // Floating embers
+  for (const e of state.embers) {
+    ctx.beginPath();
+    ctx.arc(e.x, e.y, e.radius, 0, Math.PI * 2);
+    ctx.fillStyle = `hsla(${e.hue}, 95%, 62%, ${e.alpha})`;
+    ctx.fill();
+  }
+}
+
+function drawHUD() {
+  ctx.fillStyle = "rgba(15, 23, 42, 0.55)";
+  ctx.fillRect(12, 12, 195, 32);
+  ctx.fillStyle = "#e2e8f0";
+  ctx.font = "13px system-ui, -apple-system, sans-serif";
+  ctx.fillText(`Geothermal World  |  FPS: ${Math.round(state.fps)}`, 22, 33);
+}
+
+function render() {
+  drawSkyAndAtmosphere();
+  drawBackgroundMountains();
+  drawGeothermalPoolsAndGround();
+  drawVolcanicRocks();
+  drawIndustrialMachinery();
+  drawParticles();
+  drawHUD();
 }
 
 let lastTimestamp = 0;
@@ -108,5 +380,6 @@ function gameLoop(timestamp) {
 }
 
 setupCanvas();
+initEmbers();
 window.addEventListener("resize", setupCanvas);
 requestAnimationFrame(gameLoop);
