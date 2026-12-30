@@ -402,15 +402,20 @@ function loadLevel(levelNum) {
       },
     ];
   } else {
-    state.levelName = "High Pressure";
+    state.levelName = "Twin Vent Basin";
     state.platforms = [
-      { x: 45, y: 355, width: 130, height: 22, style: "rock", safe: true },
-      { x: 195, y: 290, width: 120, height: 20, style: "rock" },
-      { x: 80, y: 225, width: 115, height: 20, style: "rock" },
-      { x: 355, y: 245, width: 165, height: 16, style: "metal", safe: true },
-      { x: 555, y: 285, width: 130, height: 16, style: "metal" },
+      // Lower lane
+      { x: 55, y: 355, width: 135, height: 20, style: "rock", safe: true },
+      { x: 350, y: 345, width: 165, height: 18, style: "metal" },
+      { x: 560, y: 340, width: 135, height: 18, style: "rock" },
+
+      // Upper lane (split path)
+      { x: 185, y: 275, width: 125, height: 18, style: "rock" },
+      { x: 365, y: 225, width: 165, height: 16, style: "metal", safe: true },
+      { x: 565, y: 255, width: 130, height: 16, style: "metal" },
+
+      // Right industrial deck
       { x: 720, y: 290, width: 185, height: 16, style: "metal", safe: true },
-      { x: 645, y: 215, width: 150, height: 14, style: "metal" },
     ];
     state.geysers = [
       {
@@ -420,12 +425,21 @@ function loadLevel(levelNum) {
         width: 28,
         phase: "charging",
         timer: 0,
-        durations: { charging: 2.0, warning: 0.9, eruption: 1.8, cooldown: 1.4 },
+        durations: { charging: 1.9, warning: 0.9, eruption: 1.8, cooldown: 1.3 },
       },
       {
-        x: 595,
-        y: 285,
-        maxHeight: 135,
+        x: 460,
+        y: 345,
+        maxHeight: 115,
+        width: 24,
+        phase: "warning",
+        timer: 0.2,
+        durations: { charging: 1.8, warning: 0.9, eruption: 1.6, cooldown: 1.4 },
+      },
+      {
+        x: 615,
+        y: 255,
+        maxHeight: 125,
         width: 26,
         phase: "eruption",
         timer: 0.4,
@@ -734,9 +748,7 @@ function drawGear(gear) {
   ctx.restore();
 }
 
-function drawCommutatorMachine() {
-  const mx = 835;
-  const my = 248;
+function drawSingleCommutator(mx, my) {
   const rotorR = 24;
   const activeCount = state.commutator.contacts.filter((c) => c.active).length;
   const { brushes } = state.commutator;
@@ -825,6 +837,13 @@ function drawCommutatorMachine() {
     const ledOn = state.commutator.contacts[i].active;
     ctx.fillStyle = ledOn ? "#22d3ee" : "#334155";
     ctx.fillRect(mx - 22 + i * 13, my + 28, 8, 5);
+  }
+}
+
+function drawCommutatorMachine() {
+  drawSingleCommutator(835, 248);
+  if (state.level >= 2) {
+    drawSingleCommutator(445, 185);
   }
 }
 
