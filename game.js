@@ -7,8 +7,13 @@ const MAX_DELTA_TIME = 0.05;
 
 const GROUND_Y = 420;
 const GRAVITY = 1350;
-const MOVE_SPEED = 240;
+const MOVE_SPEED = 250;
+const MOVE_ACCEL = 1800;
+const GROUND_FRICTION = 2100;
+const AIR_DRAG = 900;
 const JUMP_VELOCITY = -540;
+const COYOTE_TIME = 0.1;
+const JUMP_BUFFER_TIME = 0.1;
 
 const keys = {
   left: false,
@@ -45,6 +50,12 @@ const state = {
     { x: 834, y: 342, radius: 18, teeth: 8, speed: -1.6, angle: 0.4, color: "#94a3b8" },
   ],
   pistonPhase: 0,
+  platforms: [
+    { x: 110, y: 340, width: 140, height: 18, style: "rock" },
+    { x: 310, y: 275, width: 160, height: 18, style: "metal" },
+    { x: 540, y: 325, width: 135, height: 18, style: "rock" },
+    { x: 720, y: 290, width: 185, height: 16, style: "metal" },
+  ],
   commutator: {
     cx: 865,
     cy: 86,
@@ -69,6 +80,8 @@ const state = {
     height: 48,
     facing: 1,
     onGround: true,
+    coyoteTimer: 0,
+    jumpBufferTimer: 0,
     animState: "idle",
     animTimer: 0,
     landTimer: 0,
@@ -116,36 +129,106 @@ function updatePlayer(dt) {
   const p = state.player;
   const moveDir = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
 
-  p.vx = moveDir * MOVE_SPEED;
+  // Horizontal acceleration and friction
   if (moveDir !== 0) {
+    p.vx += moveDir * MOVE_ACCEL * dt;
+    if (Math.abs(p.vx) > MOVE_SPEED) {
+      p.vx = moveDir * MOVE_SPEED;
+    }
     p.facing = moveDir;
+  } else {
+    const decel = (p.onGround ? GROUND_FRICTION : AIR_DRAG) * dt;
+    if (Math.abs(p.vx) <= decel) {
+      p.vx = 0;
+    } else {
+      p.vx -= Math.sign(p.vx) * decel;
+    }
   }
 
-  if (keys.jump && p.onGround) {
+  // Coyote time & jump buffer
+  if (p.onGround) {
+    p.coyoteTimer = COYOTE_TIME;
+  } else {
+    p.coyoteTimer = Math.max(0, p.coyoteTimer - dt);
+  }
+
+  if (p.jumpBufferTimer > 0) {
+    p.jumpBufferTimer = Math.max(0, p.jumpBufferTimer - dt);
+  }
+
+  if (p.jumpBufferTimer > 0 && p.coyoteTimer > 0) {
     p.vy = JUMP_VELOCITY;
     p.onGround = false;
+    p.coyoteTimer = 0;
+    p.jumpBufferTimer = 0;
     p.landTimer = 0;
   }
 
+  // Variable jump height when releasing jump early
+  if (!keys.jump && p.vy < -180) {
+    p.vy += GRAVITY * 1.4 * dt;
+  }
+
+  // Apply gravity
   p.vy += GRAVITY * dt;
-  p.x += p.vx * dt;
-  p.y += p.vy * dt;
 
-  // Keep player within canvas bounds
   const halfW = p.width / 2;
-  if (p.x < halfW + 8) p.x = halfW + 8;
-  if (p.x > LOGICAL_WIDTH - halfW - 8) p.x = LOGICAL_WIDTH - halfW - 8;
 
-  // Ground collision & landing detection
-  if (p.y >= GROUND_Y) {
-    if (!p.onGround && p.vy > 120) {
-      p.landTimer = 0.14;
+  // --- Horizontal movement & platform side collisions ---
+  p.x += p.vx * dt;
+  if (p.x < halfW + 8) {
+    p.x = halfW + 8;
+    p.vx = 0;
+  } else if (p.x > LOGICAL_WIDTH - halfW - 8) {
+    p.x = LOGICAL_WIDTH - halfW - 8;
+    p.vx = 0;
+  }
+
+  for (const plat of state.platforms) {
+    const overlapY = p.y > plat.y && p.y - p.height < plat.y + plat.height;
+    if (!overlapY) continue;
+
+    if (p.vx > 0 && p.x + halfW > plat.x && p.x - halfW < plat.x) {
+      p.x = plat.x - halfW;
+      p.vx = 0;
+    } else if (p.vx < 0 && p.x - halfW < plat.x + plat.width && p.x + halfW > plat.x + plat.width) {
+      p.x = plat.x + plat.width + halfW;
+      p.vx = 0;
     }
+  }
+
+  // --- Vertical movement & platform top/bottom collisions ---
+  const prevY = p.y;
+  const wasOnGround = p.onGround;
+  const impactVy = p.vy;
+  p.y += p.vy * dt;
+  p.onGround = false;
+
+  for (const plat of state.platforms) {
+    const overlapX = p.x + halfW > plat.x && p.x - halfW < plat.x + plat.width;
+    if (!overlapX) continue;
+
+    // Landing on top of platform
+    if (p.vy >= 0 && prevY <= plat.y && p.y >= plat.y) {
+      p.y = plat.y;
+      p.vy = 0;
+      p.onGround = true;
+    } else if (p.vy < 0 && prevY - p.height >= plat.y + plat.height && p.y - p.height <= plat.y + plat.height) {
+      // Hitting underside of platform
+      p.y = plat.y + plat.height + p.height;
+      p.vy = 0;
+    }
+  }
+
+  // Ground collision
+  if (p.y >= GROUND_Y) {
     p.y = GROUND_Y;
     p.vy = 0;
     p.onGround = true;
-  } else {
-    p.onGround = false;
+  }
+
+  if (p.onGround && !wasOnGround && impactVy > 120) {
+    p.landTimer = 0.14;
   }
 
   if (p.landTimer > 0) {
@@ -154,7 +237,7 @@ function updatePlayer(dt) {
 
   // Check proximity to interactive console
   const target = state.interactTarget;
-  target.isNear = Math.abs(p.x - target.x) <= target.range && p.onGround;
+  target.isNear = Math.abs(p.x - target.x) <= target.range && Math.abs(p.y - target.y) < 10;
   if (target.messageTimer > 0) {
     target.messageTimer = Math.max(0, target.messageTimer - dt);
   }
@@ -165,7 +248,7 @@ function updatePlayer(dt) {
     nextState = p.vy < 0 ? "jump" : "fall";
   } else if (p.landTimer > 0) {
     nextState = "land";
-  } else if (Math.abs(p.vx) > 5) {
+  } else if (Math.abs(p.vx) > 15) {
     nextState = "walk";
   }
 
@@ -706,12 +789,35 @@ function drawHUD() {
   }
 }
 
+function drawPlatforms() {
+  for (const plat of state.platforms) {
+    if (plat.style === "rock") {
+      ctx.fillStyle = "#452936";
+      ctx.fillRect(plat.x, plat.y, plat.width, plat.height);
+      ctx.fillStyle = "#6b4254";
+      ctx.fillRect(plat.x, plat.y, plat.width, 5);
+      ctx.strokeStyle = "rgba(251, 146, 60, 0.35)";
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(plat.x, plat.y, plat.width, plat.height);
+    } else {
+      ctx.fillStyle = "#334155";
+      ctx.fillRect(plat.x, plat.y, plat.width, plat.height);
+      ctx.fillStyle = "#64748b";
+      ctx.fillRect(plat.x, plat.y, plat.width, 4);
+      ctx.strokeStyle = "#94a3b8";
+      ctx.lineWidth = 1;
+      ctx.strokeRect(plat.x, plat.y, plat.width, plat.height);
+    }
+  }
+}
+
 function render() {
   drawSkyAndAtmosphere();
   drawBackgroundMountains();
   drawGeothermalPoolsAndGround();
   drawVolcanicRocks();
   drawIndustrialMachinery();
+  drawPlatforms();
   drawPlayer();
   drawParticles();
   drawCommutatorPanel();
@@ -752,6 +858,9 @@ function handleKey(e, isDown) {
     case "ArrowUp":
     case "KeyW":
     case "Space":
+      if (isDown && !keys.jump) {
+        state.player.jumpBufferTimer = JUMP_BUFFER_TIME;
+      }
       keys.jump = isDown;
       if (isDown) e.preventDefault();
       break;
