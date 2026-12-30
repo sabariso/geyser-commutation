@@ -112,6 +112,7 @@ const state = {
     onGround: true,
     coyoteTimer: 0,
     jumpBufferTimer: 0,
+    hazardTimer: 0,
     animState: "idle",
     animTimer: 0,
     landTimer: 0,
@@ -264,6 +265,19 @@ function updatePlayer(dt) {
   if (p.landTimer > 0) {
     p.landTimer = Math.max(0, p.landTimer - dt);
   }
+  if (p.hazardTimer > 0) {
+    p.hazardTimer = Math.max(0, p.hazardTimer - dt);
+  }
+
+  // Environmental hazard: hot mineral pool on ground (x: 295..485)
+  if (p.onGround && p.y >= GROUND_Y - 2 && p.x > 305 && p.x < 475) {
+    p.vy = -340;
+    p.vx = p.x < 390 ? -220 : 220;
+    p.onGround = false;
+    p.hazardTimer = 0.35;
+    state.interactTarget.message = "Hazard: Superheated Pool!";
+    state.interactTarget.messageTimer = 1.2;
+  }
 
   // Check proximity to interactive console
   const target = state.interactTarget;
@@ -389,6 +403,7 @@ function update(dt) {
         p.vx = pushDir * 320;
         p.vy = Math.min(p.vy, -240);
         p.onGround = false;
+        p.hazardTimer = 0.35;
       }
     }
   }
@@ -857,6 +872,9 @@ function drawPlayer() {
   ctx.translate(p.x, p.y);
   ctx.scale(p.facing * scaleX, scaleY);
   ctx.translate(0, bodyBob);
+  if (p.hazardTimer > 0 && Math.floor(p.hazardTimer * 20) % 2 === 0) {
+    ctx.globalAlpha = 0.55;
+  }
 
   // Backpack canister
   ctx.fillStyle = "#475569";
