@@ -42,8 +42,24 @@ const state = {
   embers: [],
   steamParticles: [],
   geysers: [
-    { x: 185, y: GROUND_Y + 6, timer: 0, cycle: 4.5, activeDuration: 1.8 },
-    { x: 650, y: GROUND_Y + 10, timer: 2.1, cycle: 5.2, activeDuration: 2.0 },
+    {
+      x: 275,
+      y: GROUND_Y,
+      maxHeight: 155,
+      width: 28,
+      phase: "charging",
+      timer: 0,
+      durations: { charging: 2.2, warning: 1.0, eruption: 1.8, cooldown: 1.6 },
+    },
+    {
+      x: 595,
+      y: 285,
+      maxHeight: 135,
+      width: 26,
+      phase: "eruption",
+      timer: 0.4,
+      durations: { charging: 2.0, warning: 1.0, eruption: 1.7, cooldown: 1.8 },
+    },
   ],
   gears: [
     { x: 790, y: 315, radius: 26, teeth: 10, speed: 1.1, angle: 0, color: "#64748b" },
@@ -319,13 +335,39 @@ function update(dt) {
     if (e.x > LOGICAL_WIDTH + 10) e.x = -10;
   }
 
-  // Update geysers
-  for (const g of state.geysers) {
-    g.timer = (g.timer + dt) % g.cycle;
-    if (g.timer < g.activeDuration) {
-      spawnSteam(g.x, g.y - 6, 2, 1.1);
-    } else if (Math.random() < 0.2) {
-      spawnSteam(g.x, g.y - 4, 1, 0.35);
+  // Update steam vents (charging -> warning -> eruption -> cooldown)
+  const VENT_ORDER = ["charging", "warning", "eruption", "cooldown"];
+  for (const v of state.geysers) {
+    v.timer += dt;
+    const phaseDur = v.durations[v.phase];
+    if (v.timer >= phaseDur) {
+      v.timer -= phaseDur;
+      const nextIdx = (VENT_ORDER.indexOf(v.phase) + 1) % VENT_ORDER.length;
+      v.phase = VENT_ORDER[nextIdx];
+    }
+
+    if (v.phase === "charging" && Math.random() < 0.12) {
+      spawnSteam(v.x, v.y - 6, 1, 0.25);
+    } else if (v.phase === "warning" && Math.random() < 0.45) {
+      spawnSteam(v.x, v.y - 8, 1, 0.55);
+    } else if (v.phase === "eruption") {
+      spawnSteam(v.x, v.y - 10, 2, 1.35);
+
+      // Temporarily block pathway: push player back if touching active steam column
+      const p = state.player;
+      const halfW = p.width / 2;
+      const ventLeft = v.x - v.width / 2;
+      const ventRight = v.x + v.width / 2;
+      const ventTop = v.y - v.maxHeight;
+      const overlapX = p.x + halfW > ventLeft && p.x - halfW < ventRight;
+      const overlapY = p.y > ventTop && p.y - p.height < v.y;
+
+      if (overlapX && overlapY) {
+        const pushDir = p.x < v.x ? -1 : 1;
+        p.vx = pushDir * 320;
+        p.vy = Math.min(p.vy, -240);
+        p.onGround = false;
+      }
     }
   }
 
@@ -576,6 +618,57 @@ function drawIndustrialMachinery() {
     ctx.textAlign = "center";
     ctx.fillText("[E] Interact", target.x, GROUND_Y - 53);
     ctx.textAlign = "left";
+  }
+}
+
+function drawSteamVents() {
+  for (const v of state.geysers) {
+    const progress = v.timer / v.durations[v.phase];
+    const shakeX = v.phase === "warning" ? Math.sin(state.elapsed * 45) * 2.5 : 0;
+
+    // Vent nozzle base
+    ctx.save();
+    ctx.translate(v.x + shakeX, v.y);
+    ctx.fillStyle = "#334155";
+    ctx.fillRect(-16, -10, 32, 10);
+    ctx.strokeStyle = "#64748b";
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(-16, -10, 32, 10);
+
+    // Phase indicator core
+    if (v.phase === "charging") {
+      const glow = 0.3 + progress * 0.6;
+      ctx.fillStyle = `rgba(245, 158, 11, ${glow})`;
+      ctx.fillRect(-10, -8, 20 * progress, 5);
+    } else if (v.phase === "warning") {
+      const flash = Math.sin(state.elapsed * 22) > 0 ? 1 : 0.35;
+      ctx.fillStyle = `rgba(239, 68, 68, ${flash})`;
+      ctx.fillRect(-12, -9, 24, 6);
+
+      // Warning ring
+      ctx.strokeStyle = `rgba(248, 113, 113, ${flash * 0.8})`;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, -14, 12 + Math.sin(state.elapsed * 18) * 3, 0, Math.PI * 2);
+      ctx.stroke();
+    } else if (v.phase === "eruption") {
+      ctx.fillStyle = "#38bdf8";
+      ctx.fillRect(-12, -9, 24, 6);
+
+      // Pressurized steam column blocking pathway
+      const colGrad = ctx.createLinearGradient(0, 0, 0, -v.maxHeight);
+      colGrad.addColorStop(0, "rgba(224, 242, 254, 0.85)");
+      colGrad.addColorStop(0.6, "rgba(186, 230, 253, 0.55)");
+      colGrad.addColorStop(1, "rgba(224, 242, 254, 0)");
+      ctx.fillStyle = colGrad;
+      ctx.fillRect(-v.width / 2, -v.maxHeight, v.width, v.maxHeight - 8);
+    } else {
+      // Cooldown
+      ctx.fillStyle = `rgba(100, 116, 139, ${1 - progress * 0.6})`;
+      ctx.fillRect(-10, -8, 20, 5);
+    }
+
+    ctx.restore();
   }
 }
 
@@ -862,6 +955,7 @@ function render() {
   drawVolcanicRocks();
   drawIndustrialMachinery();
   drawPlatforms();
+  drawSteamVents();
   drawPlayer();
   drawParticles();
   drawCommutatorPanel();
